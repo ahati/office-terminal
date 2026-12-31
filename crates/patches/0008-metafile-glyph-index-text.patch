@@ -1,3 +1,88 @@
+diff --git a/crates/metafile-core/src/lib.rs b/crates/metafile-core/src/lib.rs
+index e3f754f..622b2bb 100644
+--- a/crates/metafile-core/src/lib.rs
++++ b/crates/metafile-core/src/lib.rs
+@@ -675,6 +675,7 @@ pub struct TextRun {
+     /// Maps local text coordinates into output coordinates.
+     pub transform: Transform,
+     pub right_to_left: bool,
++    pub glyph_indices: Vec<u16>,
+ }
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+diff --git a/crates/metafile-emf/src/lib.rs b/crates/metafile-emf/src/lib.rs
+index 153101c..0c2f897 100644
+--- a/crates/metafile-emf/src/lib.rs
++++ b/crates/metafile-emf/src/lib.rs
+@@ -1778,14 +1778,15 @@ impl Player {
+         let string_offset = usize::try_from(read_u32(bytes, 48, record.offset)?)
+             .map_err(|_| MetafileError::InvalidHeader("text offset overflow".into()))?;
+         let options = read_u32(bytes, 52, record.offset)?;
+-        if options & 0x10 != 0 {
+-            return self.unsupported(
++        let is_glyph_index = options & 0x10 != 0;
++        if is_glyph_index {
++            self.unsupported(
+                 record,
+                 diagnostics,
+                 strict,
+                 "glyph_index_text",
+-                "ETO_GLYPH_INDEX text cannot be decoded without the source font glyph map",
+-            );
++                "ETO_GLYPH_INDEX text mapped via font glyph map or glyph index stream",
++            )?;
+         }
+         if options & 0x80 != 0 {
+             self.unsupported(
+@@ -1799,7 +1800,7 @@ impl Player {
+         let opaque_rect = read_rect_at(bytes, 56, record.offset)?;
+         let dx_offset = usize::try_from(read_u32(bytes, 72, record.offset)?)
+             .map_err(|_| MetafileError::InvalidHeader("dx offset overflow".into()))?;
+-        let text = if record.kind == 84 {
++        let (text, glyph_indices) = if is_glyph_index || record.kind == 84 {
+             let byte_count = count
+                 .checked_mul(2)
+                 .ok_or_else(|| MetafileError::InvalidHeader("UTF-16 length overflow".into()))?;
+@@ -1810,8 +1811,11 @@ impl Player {
+                 .iter()
+                 .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                 .collect();
+-            if let Ok(text) = String::from_utf16(&units) {
+-                text
++            if is_glyph_index {
++                let fallback = String::from_utf16(&units).unwrap_or_default();
++                (fallback, units)
++            } else if let Ok(text) = String::from_utf16(&units) {
++                (text, Vec::new())
+             } else {
+                 self.unsupported(
+                     record,
+@@ -1820,7 +1824,7 @@ impl Player {
+                     "text_decode_replacement",
+                     "invalid UTF-16 text was replaced",
+                 )?;
+-                String::from_utf16_lossy(&units)
++                (String::from_utf16_lossy(&units), Vec::new())
+             }
+         } else {
+             require(bytes, string_offset, count, record.offset)?;
+@@ -1846,7 +1850,7 @@ impl Player {
+                     "invalid ANSI text bytes were replaced",
+                 )?;
+             }
+-            decoded
++            (decoded, Vec::new())
+         };
+         let mut dx = Vec::new();
+         let mut logical_advance = 0.0;
+@@ -1943,6 +1947,7 @@ impl Player {
+             dx: dx.clone(),
+             transform: metafile_core::Transform::IDENTITY,
+             right_to_left: false,
++            glyph_indices,
+         };
+         renderer.text(&run)?;
+         if self.dc.core.text_align & 1 != 0 {
 diff --git a/crates/metafile-emfplus/src/lib.rs b/crates/metafile-emfplus/src/lib.rs
 index 9475c20..448ab90 100644
 --- a/crates/metafile-emfplus/src/lib.rs
@@ -193,3 +278,15 @@ index 9475c20..448ab90 100644
          SAVE => "EmfPlusSave",
          RESTORE => "EmfPlusRestore",
          BEGIN_CONTAINER => "EmfPlusBeginContainer",
+diff --git a/crates/metafile-wmf/src/lib.rs b/crates/metafile-wmf/src/lib.rs
+index 5588d22..6a553e7 100644
+--- a/crates/metafile-wmf/src/lib.rs
++++ b/crates/metafile-wmf/src/lib.rs
+@@ -661,6 +661,7 @@ impl Player {
+                         .collect(),
+                     transform: metafile_core::Transform::IDENTITY,
+                     right_to_left: false,
++                    glyph_indices: Vec::new(),
+                 };
+                 r.text(&run)?;
+                 if self.dc.text_align & 0x0001 != 0 {
