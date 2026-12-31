@@ -48,7 +48,7 @@ fn collect_elements(elements: &[PositionedElement], media: &mut HashMap<MediaId,
                 ..
             } => {
                 media.entry(*media_id).or_insert_with(|| MediaBytes {
-                    data: Arc::from(data.as_slice()),
+                    data: Arc::clone(data),
                     content_type: content_type.clone(),
                 });
             }
@@ -244,7 +244,7 @@ mod tests {
             if index != 0 {
                 return None;
             }
-            let png: Vec<u8> = vec![0x89, b'P', b'N', b'G'];
+            let png: Arc<[u8]> = Arc::from(vec![0x89, b'P', b'N', b'G']);
             Some(Arc::new(PageFrame::new(
                 1,
                 612.0,
@@ -287,8 +287,8 @@ mod tests {
 
     #[test]
     fn collect_page_media_deduplicates_by_content_address() {
-        let png: Vec<u8> = vec![0x89, b'P', b'N', b'G'];
-        let id = MediaId::from_bytes(&png);
+        let png: Arc<[u8]> = Arc::from(vec![0x89, b'P', b'N', b'G']);
+        let id = MediaId::from_bytes(png.as_ref());
         let page = PageFrame::new(
             1,
             100.0,
@@ -324,13 +324,13 @@ mod tests {
 
     #[test]
     fn store_serves_raw_bytes_by_rel_id_and_reports_not_found() {
-        let png: Vec<u8> = vec![0x89, b'P', b'N', b'G'];
-        let id = MediaId::from_bytes(&png);
+        let png: Arc<[u8]> = Arc::from(vec![0x89, b'P', b'N', b'G']);
+        let id = MediaId::from_bytes(png.as_ref());
         let mut media = HashMap::new();
         media.insert(
             id,
             MediaBytes {
-                data: Arc::from(png.as_slice()),
+                data: Arc::clone(&png),
                 content_type: "image/png".to_string(),
             },
         );
@@ -339,7 +339,7 @@ mod tests {
 
         let rel_id = media_rel_id(id);
         let raw = store.get_raw_bytes(&rel_id).expect("raw bytes");
-        assert_eq!(raw, png);
+        assert_eq!(raw, png.as_ref());
         assert!(store.get_raw_bytes("docx-media-deadbeef").is_err());
         assert_eq!(store.entry_count(), 1);
         assert_eq!(store.raw_bytes_total(), 4);

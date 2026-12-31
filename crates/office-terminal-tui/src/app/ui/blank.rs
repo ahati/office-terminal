@@ -1,4 +1,4 @@
-use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
+use ratatui::layout::{Constraint, Direction, HorizontalAlignment, Layout, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::widgets::{Block, Paragraph};
 use ratatui::Frame;
@@ -32,7 +32,7 @@ pub fn render_blank_screen(mode: BlankMode, f: &mut Frame, area: Rect) {
         .split(area);
 
     let hint = Paragraph::new(label)
-        .alignment(Alignment::Center)
+        .alignment(HorizontalAlignment::Center)
         .style(Style::default().bg(bg_color).fg(fg_color));
     f.render_widget(hint, chunks[1]);
 }

@@ -11,7 +11,8 @@ The following crates in this directory are vendored from [`yukiyokotani/office-o
 - **Pinned Commit**: `2da9dd7a08eec50d58c4a3ba2b31500c52ea03dc`
 - **Vendored Date**: 2026-11-24
 - **Copy rule**: verbatim from the pinned commit; the parser package's standalone
-  `Cargo.lock` is dropped (the workspace lock governs). `pptx-model`'s
+  `Cargo.lock` is dropped (the workspace lock governs), as is its
+  `Cargo.toml.orig`. `pptx-model`'s
   `examples/wire-schema.rs` is kept — upstream gates it behind the dev-only `schema`
   feature via `required-features`, so workspace builds skip it. Each vendored
   crate carries a copy of the upstream MIT `LICENSE` for self-contained
@@ -113,46 +114,60 @@ Playback engine for EMF / EMF+ / WMF pictures ([PRD 13](../docs/13-metafile-pict
      whole-picture placeholder.
 
 8. `crates/patches/0008-metafile-glyph-index-text.patch`:
-   - `metafile-core::TextRun` adds `glyph_indices: Vec<u16>` to preserve low-level glyph IDs.
-   - `metafile-emf` maps `ETO_GLYPH_INDEX` records into `TextRun.glyph_indices` and emits non-fatal `glyph_index_text` diagnostic instead of aborting playback.
-   - `metafile-emfplus` implements `EmfPlusDrawDriverString` (0x4036), parsing glyph arrays, brush paints, and transform matrices per MS-EMFPLUS §2.3.4.15.
+   - `metafile-core::TextRun` adds `glyph_indices: Vec<u16>` to preserve low-level glyph IDs; every
+     constructor in the family (`metafile-emf`, `metafile-emfplus`, `metafile-wmf`) initialises it.
+   - `metafile-emf` maps `ETO_GLYPH_INDEX` records into `TextRun.glyph_indices` and emits non-fatal
+     `glyph_index_text` diagnostic instead of aborting playback.
+   - `metafile-emfplus` implements `EmfPlusDrawDriverString` (0x4036), parsing glyph arrays, brush
+     paints, and transform matrices per MS-EMFPLUS §2.3.4.15.
+
+14. `crates/patches/0014-metafile-dib-emfplus-manifests.patch`:
+   - `metafile-dib/Cargo.toml` and `metafile-emfplus/Cargo.toml` carry `publish = false`, exact
+     `=1.0.1` pins on the intra-family dependency, inline-collapsed keyword/category arrays, and
+     drop the registry lint tables and unused dev-dependencies. This makes the `[patch.crates-io]`
+     override unambiguous and keeps the vendored copies out of the workspace lint gates, matching
+     the sibling manifests. Present since the initial vendoring; captured as a patch (2026-12-31
+     audit) after being carried undocumented.
+
+   The vendored copies come from the published crates.io `1.0.1` packages, whose content is
+   identical to the pinned commit; packaging artifacts (`Cargo.toml.orig`, `Cargo.lock`,
+   `.cargo_vcs_info.json`, `.cargo-ok`) are dropped and the `LICENSE` files are the packages'
+   verbatim Apache-2.0 text. Patch 0008 originally captured only its `metafile-emfplus` hunks; the
+   `metafile-core`/`metafile-emf`/`metafile-wmf` hunks existed in-tree uncaptured until the
+   2026-12-31 audit regenerated it. The full sequence 0003, 0004, 0005, 0007, 0008, 0014 applies
+   cleanly, in order, onto the pristine packages and reproduces the vendored tree byte-identically
+   (modulo the dropped artifacts).
 
 ## DOCX Layout Engine (`rdocx-layout`)
 
 Pagination engine behind the DOCX input track ([PRD 15](../docs/15-docx-input-support.md)).
 
 - **Upstream**: [`tensorbee/rdocx`](https://github.com/tensorbee/rdocx), crate `rdocx-layout`
-- **Pinned version**: `0.17.0` (crates.io package `rdocx-layout-0.17.0`, `Cargo.toml.orig` retained)
+- **Pinned version**: `0.19.0` (crates.io package `rdocx-layout-0.19.0`; its `Cargo.toml.orig`,
+  `Cargo.lock`, `.cargo_vcs_info.json` and `.cargo-ok` packaging artifacts are dropped, as for the
+  metafile crates)
 - **License**: MIT OR Apache-2.0; the package ships no license text, so `crates/rdocx-layout/LICENSE`
-  is the upstream `LICENSE` at tag `v0.17.0` (MIT, © 2025 tensorbee).
+  is the upstream `LICENSE` at tag `v0.19.0` (MIT, © 2025 tensorbee).
 - **Local patched copy** (overridden via `[patch.crates-io]`, excluded from workspace lints/tests):
   `crates/rdocx-layout`. The package's own test suite is not built by the workspace; run it from a
-  scratch copy with `[workspace]` added to its `Cargo.toml` and `../../oxml-layout` symlinked to the
-  `oxml-layout-0.15.0` package (two tests `include_bytes!` its bundled fonts). Patch 0010 removes the
+  scratch copy with `[workspace]` added to its `Cargo.toml` and the matching `oxml-layout` package
+  symlinked next to it (two tests `include_bytes!` its bundled fonts). Patch 0010 removes the
   one monorepo-only file dependency that could not be satisfied that way.
-- The rest of the `rdocx` family (`rdocx`, `rdocx-layout`'s siblings, `oxml-*`) is consumed from crates.io.
+- The rest of the `rdocx` family (`rdocx`, `rdocx-layout`'s siblings, `oxml-*`, `rdocx-oxml`) is
+  consumed from crates.io (pinned `=0.19.0` / `=0.17.1` respectively).
 
 ### Applied Patches
 
-9. `crates/patches/0009-rdocx-layout-continuous-column-band.patch`:
-   - `paginator.rs`: a **continuous section whose column tracks or page margins differ from the
-     section above it stays on the current page**, as a new body band below the content already
-     placed (`Pager::begin_band`), with the member's own margins taking effect from its next page.
-     Upstream `continuous_geometry_matches` grouped continuous sections only when tracks *and*
-     margins were identical, and the pager fixes a page's tracks from the first member that places
-     content, so a continuous one-column → two-column change always started a new page. In Word
-     (`sample3.docx`, Word 2-page render) the two-column section begins under its heading on the
-     same page; upstream rendered the heading stranded on one page and the section — stacked in
-     column 1 only — on the next.
-   - Verified against the engine's own suite run outside the monorepo (see above): 422 passed /
-     0 failed / 1 ignored (the engine's own pre-existing `#[ignore]`).
-   - Still open upstream and **not** addressed by this patch: columns are never balanced when a
-     section ends mid-page (Word splits 8 lines 4 / 4; the engine fills column 1 first), and column
-     breaks (`<w:br w:type="column"/>`) are not modelled (`paginator.rs`: "F-269 does not model
-     it"). Both are tracked as `#[ignore]`d tests in `engine_roundtrip_tests.rs`.
-   - To upgrade: copy the new package over `crates/rdocx-layout`, re-apply 0009 and 0010 in order with
-     `patch -p1 < crates/patches/00NN-*.patch`, re-run `cargo test -p office-terminal-docx`, and
-     drop the copy and the `[patch.crates-io]` entry once a release carries the fix (PR to follow).
+9. `crates/patches/0009-rdocx-layout-continuous-column-band.patch` — **retired 2026-12-31**:
+   - Kept a continuous section whose column tracks or page margins differed from the section above
+     it on the current page (`Pager::begin_band`), as upstream 0.17 grouped continuous sections
+     only when tracks *and* margins were identical. Upstream **0.19 landed the behaviour** in a
+     refined form (`continuous_same_page_margin_matches`, `begin_continuous_opening_margin_band`,
+     `begin_continuous_column_band`), so the patch is dropped and the number stays reserved.
+     Still open upstream after 0.19: columns are not balanced for the Word-oracle mid-page
+     section-end scenario (the `balance_closing_columns` pass does not reach it) and column breaks
+     (`<w:br w:type="column"/>`) are not modelled (`paginator.rs`: "F-269 does not model it").
+     Both are tracked as `#[ignore]`d tests in `column_layout_tests.rs`.
 10. `crates/patches/0010-rdocx-layout-drop-monorepo-oracle-manifest-assert.patch`:
    - `math.rs`: the Word-oracle OMML test keeps its 13 geometry assertions but no longer
      `include_str!`s the monorepo's `scripts/officemath_oracle_manifest.json` to assert provenance

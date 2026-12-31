@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.93"
 name = "rdocx-layout"
-version = "0.17.0"
+version = "0.19.0"
 authors = ["Atul Sharma"]
 build = false
 autolib = false
@@ -51,20 +51,20 @@ name = "rdocx_layout"
 path = "src/lib.rs"
 
 [dependencies.oxml-chart]
-version = "0.15.0"
+version = "0.17.1"
 
 [dependencies.oxml-drawing]
-version = "0.15.0"
+version = "0.17.1"
 
 [dependencies.oxml-layout]
-version = "0.15.0"
+version = "0.17.1"
 default-features = false
 
 [dependencies.quick-xml]
 version = "0.41"
 
 [dependencies.rdocx-oxml]
-version = "0.17.0"
+version = "0.19.0"
 
 [dependencies.ttf-parser]
 version = "0.25"

@@ -260,6 +260,7 @@ mod tests {
             color: Color::BLACK,
             bold: false,
             italic: false,
+            horizontal_scale: None,
             field_kind: None,
             field_source: None,
             note: None,

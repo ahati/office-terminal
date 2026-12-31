@@ -114,6 +114,7 @@ pub(crate) fn text_run(text: &str, x: f64, y: f64, font_id: u32, size: f64) -> G
         color: Color::BLACK,
         bold: false,
         italic: false,
+        horizontal_scale: None,
         field_kind: None,
         field_source: None,
         note: None,

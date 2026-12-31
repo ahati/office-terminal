@@ -331,9 +331,79 @@ pub(crate) struct ParagraphNavigation {
     pub omitted_by_table: bool,
     pub level: Option<u32>,
     pub text: String,
+    /// Logical accepted display for actual joined parts, without changing physical facts.
+    pub joined_text: Option<String>,
     pub style: Option<String>,
     pub suppressed_numbering: bool,
     pub accepted_runs: usize,
+}
+
+/// Current value of one placed Word form field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FormValue {
+    /// A plain, rich, date or legacy text field.
+    Text {
+        value: String,
+        multiline: bool,
+        date_format: Option<String>,
+    },
+    /// A modern or legacy checkbox.
+    CheckBox { checked: bool },
+    /// An ordered drop-down list or editable combo box.
+    Choice {
+        editable: bool,
+        /// Each option contains its export value and visible label.
+        options: Vec<(String, String)>,
+        /// Selected export value, or free text for an editable combo.
+        selected: Option<String>,
+    },
+}
+
+/// One page fragment of an actual layout occurrence.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormWidget {
+    /// Zero-based physical page index.
+    pub page_index: usize,
+    /// Page-local rectangle in points relative to the top-left origin.
+    pub rect: Rect,
+    /// A font resolved by this layout, when present.
+    pub font_id: Option<FontId>,
+    /// Zero-based value and placeholder leaf indices in this page's final walk.
+    pub value_leaf_indices: Vec<usize>,
+    /// Final page leaf index and whether the logical caret follows that leaf.
+    pub reading_order_anchor: Option<(usize, bool)>,
+}
+
+/// Reserved PDF marker syntax shared with the Native export adapter.
+#[doc(hidden)]
+pub fn pdf_signature_field_name(
+    tag: Option<&str>,
+    kind: Option<rdocx_oxml::content_control::SdtType>,
+) -> std::result::Result<Option<&str>, &'static str> {
+    use rdocx_oxml::content_control::SdtType;
+
+    let Some(name) = tag.and_then(|tag| tag.strip_prefix("rdocx:signature:")) else {
+        return Ok(None);
+    };
+    if name.trim().is_empty() {
+        return Err("a signature name must be nonblank");
+    }
+    if !matches!(kind, Some(SdtType::PlainText | SdtType::RichText)) {
+        return Err("a signature marker requires a plain or rich text control");
+    }
+    Ok(Some(name))
+}
+
+/// A form field and its physical occurrences in this layout snapshot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedFormField {
+    pub name: String,
+    pub tooltip: Option<String>,
+    pub value: FormValue,
+    pub source_tag: Option<String>,
+    pub source_control_type: Option<rdocx_oxml::content_control::SdtType>,
+    /// Each complete occurrence contains one or more physical page fragments.
+    pub occurrences: Vec<Vec<FormWidget>>,
 }
 
 /// Complete layout output plus its result-local Word source map.
@@ -346,19 +416,28 @@ pub struct WordLayoutResult {
     numbering_by_source: Vec<Option<style_resolver::ResolvedNumbering>>,
     navigation_failure: Option<String>,
     navigation_by_source: std::collections::BTreeMap<SourceNodeId, ParagraphNavigation>,
+    char_style_spans: std::collections::BTreeMap<SourceNodeId, Vec<(String, String)>>,
     paragraph_pages: std::collections::BTreeMap<SourceNodeId, usize>,
     bookmark_numbering: std::collections::BTreeMap<String, style_resolver::ResolvedNumbering>,
     bookmark_suppressed: std::collections::BTreeSet<String>,
     page_reference_names: Vec<String>,
     page_sections: Vec<WordPageSection>,
     field_placements: Vec<WordFieldPlacement>,
+    form_fields: Vec<PlacedFormField>,
+    invalid_pdf_signature_marker: Option<(String, &'static str)>,
     bookmark_pages: std::collections::BTreeMap<usize, WordPageSection>,
     field_source_xml: std::collections::BTreeMap<oxml_layout::FieldSource, Vec<u8>>,
     text_box_owner_indices: std::collections::BTreeMap<WordStory, usize>,
     picture_draw_owners: input::PictureDrawOwners,
+    truncated: bool,
 }
 
 impl WordLayoutResult {
+    /// Whether bounded prefix pagination stopped before the end of the document.
+    pub fn is_truncated(&self) -> bool {
+        self.truncated
+    }
+
     /// Image relationship and optional related-story relationship for emitted pictures.
     pub fn picture_draw_owners(&self) -> &[(String, Option<String>)] {
         &self.picture_draw_owners
@@ -395,6 +474,19 @@ impl WordLayoutResult {
                 .filter(|other| other.story == path.story)
                 .count(),
         )
+    }
+
+    /// Form fields physically placed by this immutable layout.
+    pub fn form_fields(&self) -> &[PlacedFormField] {
+        &self.form_fields
+    }
+
+    /// First invalid reserved marker associated with selected, placed source.
+    #[doc(hidden)]
+    pub fn invalid_pdf_signature_marker(&self) -> Option<(&str, &'static str)> {
+        self.invalid_pdf_signature_marker
+            .as_ref()
+            .map(|(tag, reason)| (tag.as_str(), *reason))
     }
 
     /// Every placed field occurrence, including shared story repetitions.
@@ -464,12 +556,26 @@ impl WordLayoutResult {
                     node,
                     path,
                     facts.level,
-                    facts.text.as_str(),
+                    facts.joined_text.as_deref().unwrap_or(facts.text.as_str()),
                     facts.style.as_deref(),
                     self.paragraph_numbering(node),
                     self.paragraph_pages.get(&node).copied(),
                 ))
             })
+    }
+
+    /// Contiguous non-vanished character-style spans for a document paragraph,
+    /// returning `None` for paragraphs omitted by table layout.
+    #[doc(hidden)]
+    pub fn paragraph_char_style_spans(&self, node: SourceNodeId) -> Option<&[(String, String)]> {
+        if self
+            .navigation_by_source
+            .get(&node)
+            .is_some_and(|facts| facts.omitted_by_table)
+        {
+            return None;
+        }
+        self.char_style_spans.get(&node).map(Vec::as_slice)
     }
 
     /// Look up one source in the same private navigation facts without a scan.
@@ -490,7 +596,7 @@ impl WordLayoutResult {
         Some((
             self.source_node(node)?,
             facts.level,
-            facts.text.as_str(),
+            facts.joined_text.as_deref().unwrap_or(facts.text.as_str()),
             facts.style.as_deref(),
             self.paragraph_numbering(node),
             self.paragraph_pages.get(&node).copied(),
@@ -611,15 +717,25 @@ pub fn layout_document(input: &LayoutInput) -> Result<LayoutResult> {
     engine::Engine::new().layout(input)
 }
 
-/// Lay out a complete DOCX and retain exact Word paragraph provenance.
-pub fn layout_document_with_provenance(input: &LayoutInput) -> Result<WordLayoutResult> {
-    let mut engine = engine::Engine::new();
-    let (layout, source_nodes) = engine.layout_with_provenance(input)?;
+/// Lay out a DOCX document, stopping early after `max_pages` pages when eligible.
+pub fn layout_document_up_to(
+    input: &LayoutInput,
+    max_pages: Option<usize>,
+) -> Result<LayoutResult> {
+    engine::Engine::new().layout_up_to(input, max_pages)
+}
+
+fn finish_word_layout_result(
+    engine: &mut engine::Engine,
+    input: &LayoutInput,
+    layout: LayoutResult,
+    source_nodes: Vec<WordSourcePath>,
+) -> WordLayoutResult {
     let body_fragments = engine.take_body_fragments();
     let (page_sections, field_placements, bookmark_pages) = engine.take_field_snapshot();
     let numbering_by_source = engine.numbering_by_source(source_nodes.len());
     let paragraph_pages = paragraph_pages(&layout);
-    Ok(WordLayoutResult {
+    WordLayoutResult {
         paragraph_pages,
         layout,
         revision_view: input.revision_view,
@@ -627,12 +743,15 @@ pub fn layout_document_with_provenance(input: &LayoutInput) -> Result<WordLayout
         body_fragments,
         page_sections,
         field_placements,
+        form_fields: engine.take_form_fields(),
+        invalid_pdf_signature_marker: engine.take_invalid_pdf_signature_marker(),
         bookmark_pages: ordered(bookmark_pages),
         field_source_xml: ordered(engine.take_field_source_xml()),
         text_box_owner_indices: ordered(engine.take_text_box_owner_indices()),
         picture_draw_owners: engine.take_picture_draw_owners(),
         numbering_by_source,
         navigation_by_source: ordered(engine.take_navigation()),
+        char_style_spans: ordered(engine.take_char_style_spans()),
         navigation_failure: input
             .sequence_snapshot
             .as_ref()
@@ -641,7 +760,20 @@ pub fn layout_document_with_provenance(input: &LayoutInput) -> Result<WordLayout
         bookmark_numbering: ordered(engine.take_bookmark_numbering()),
         bookmark_suppressed: ordered_set(engine.take_bookmark_suppressed()),
         page_reference_names: engine::page_reference_names(input),
-    })
+        truncated: engine.last_layout_truncated(),
+    }
+}
+
+/// Lay out a complete DOCX and retain exact Word paragraph provenance.
+pub fn layout_document_with_provenance(input: &LayoutInput) -> Result<WordLayoutResult> {
+    let mut engine = engine::Engine::new();
+    let (layout, source_nodes) = engine.layout_with_provenance(input)?;
+    Ok(finish_word_layout_result(
+        &mut engine,
+        input,
+        layout,
+        source_nodes,
+    ))
 }
 
 /// Lay out a DOCX with a reusable normal-font engine.
@@ -653,34 +785,23 @@ pub fn layout_document_with_reusable_engine(
     engine: &mut engine::Engine,
     input: &LayoutInput,
 ) -> Result<WordLayoutResult> {
-    let (layout, source_nodes) = engine.layout_with_provenance(input)?;
-    let body_fragments = engine.take_body_fragments();
-    let (page_sections, field_placements, bookmark_pages) = engine.take_field_snapshot();
-    let numbering_by_source = engine.numbering_by_source(source_nodes.len());
-    let paragraph_pages = paragraph_pages(&layout);
-    Ok(WordLayoutResult {
-        paragraph_pages,
+    layout_document_with_reusable_engine_up_to(engine, input, None)
+}
+
+/// Lay out up to `max_pages` pages (when eligible) with a reusable engine.
+#[doc(hidden)]
+pub fn layout_document_with_reusable_engine_up_to(
+    engine: &mut engine::Engine,
+    input: &LayoutInput,
+    max_pages: Option<usize>,
+) -> Result<WordLayoutResult> {
+    let (layout, source_nodes) = engine.layout_with_provenance_up_to(input, max_pages)?;
+    Ok(finish_word_layout_result(
+        engine,
+        input,
         layout,
-        revision_view: input.revision_view,
         source_nodes,
-        body_fragments,
-        page_sections,
-        field_placements,
-        bookmark_pages: ordered(bookmark_pages),
-        field_source_xml: ordered(engine.take_field_source_xml()),
-        text_box_owner_indices: ordered(engine.take_text_box_owner_indices()),
-        picture_draw_owners: engine.take_picture_draw_owners(),
-        numbering_by_source,
-        navigation_by_source: ordered(engine.take_navigation()),
-        navigation_failure: input
-            .sequence_snapshot
-            .as_ref()
-            .filter(|_| input.revision_view == RevisionView::Accepted)
-            .and_then(|snapshot| snapshot.navigation_failure.clone()),
-        bookmark_numbering: ordered(engine.take_bookmark_numbering()),
-        bookmark_suppressed: ordered_set(engine.take_bookmark_suppressed()),
-        page_reference_names: engine::page_reference_names(input),
-    })
+    ))
 }
 
 /// Lay out a DOCX using only caller-supplied and document-embedded fonts.
@@ -690,33 +811,12 @@ pub fn layout_document_with_caller_fonts_and_provenance(
 ) -> Result<WordLayoutResult> {
     let mut engine = engine::Engine::new_with_caller_fonts();
     let (layout, source_nodes) = engine.layout_with_provenance(input)?;
-    let body_fragments = engine.take_body_fragments();
-    let (page_sections, field_placements, bookmark_pages) = engine.take_field_snapshot();
-    let numbering_by_source = engine.numbering_by_source(source_nodes.len());
-    let paragraph_pages = paragraph_pages(&layout);
-    Ok(WordLayoutResult {
-        paragraph_pages,
+    Ok(finish_word_layout_result(
+        &mut engine,
+        input,
         layout,
-        revision_view: input.revision_view,
         source_nodes,
-        body_fragments,
-        page_sections,
-        field_placements,
-        bookmark_pages: ordered(bookmark_pages),
-        field_source_xml: ordered(engine.take_field_source_xml()),
-        text_box_owner_indices: ordered(engine.take_text_box_owner_indices()),
-        picture_draw_owners: engine.take_picture_draw_owners(),
-        numbering_by_source,
-        navigation_by_source: ordered(engine.take_navigation()),
-        navigation_failure: input
-            .sequence_snapshot
-            .as_ref()
-            .filter(|_| input.revision_view == RevisionView::Accepted)
-            .and_then(|snapshot| snapshot.navigation_failure.clone()),
-        bookmark_numbering: ordered(engine.take_bookmark_numbering()),
-        bookmark_suppressed: ordered_set(engine.take_bookmark_suppressed()),
-        page_reference_names: engine::page_reference_names(input),
-    })
+    ))
 }
 
 /// Lay out a DOCX using bundled fonts without system font discovery.
@@ -724,14 +824,25 @@ pub fn layout_document_deterministic(input: &LayoutInput) -> Result<LayoutResult
     engine::Engine::new_deterministic()?.layout(input)
 }
 
+/// Lay out a DOCX deterministically, stopping early after `max_pages` pages
+/// when eligible.
+pub fn layout_document_deterministic_up_to(
+    input: &LayoutInput,
+    max_pages: Option<usize>,
+) -> Result<LayoutResult> {
+    engine::Engine::new_deterministic()?.layout_up_to(input, max_pages)
+}
+
 /// Measure one supported Word block with the deterministic production engine.
 ///
 /// This hidden facade hook keeps caller-width measurement on the same font,
 /// paragraph, table, media, and numbering path as whole-document layout.
+/// `content` is the actual body slot reference. Only a slot of `input`
+/// itself qualifies for its physical singleton role.
 #[doc(hidden)]
 pub fn measure_content_deterministic(
     input: &LayoutInput,
-    content: &BodyContent,
+    content: &std::sync::Arc<BodyContent>,
     available_width: f64,
     related_story_scope: Option<&str>,
 ) -> Result<(f64, Vec<Diagnostic>)> {
@@ -749,31 +860,10 @@ pub fn layout_document_deterministic_with_provenance(
 ) -> Result<WordLayoutResult> {
     let mut engine = engine::Engine::new_deterministic()?;
     let (layout, source_nodes) = engine.layout_with_provenance(input)?;
-    let body_fragments = engine.take_body_fragments();
-    let (page_sections, field_placements, bookmark_pages) = engine.take_field_snapshot();
-    let numbering_by_source = engine.numbering_by_source(source_nodes.len());
-    let paragraph_pages = paragraph_pages(&layout);
-    Ok(WordLayoutResult {
-        paragraph_pages,
+    Ok(finish_word_layout_result(
+        &mut engine,
+        input,
         layout,
-        revision_view: input.revision_view,
         source_nodes,
-        body_fragments,
-        page_sections,
-        field_placements,
-        bookmark_pages: ordered(bookmark_pages),
-        field_source_xml: ordered(engine.take_field_source_xml()),
-        text_box_owner_indices: ordered(engine.take_text_box_owner_indices()),
-        picture_draw_owners: engine.take_picture_draw_owners(),
-        numbering_by_source,
-        navigation_by_source: ordered(engine.take_navigation()),
-        navigation_failure: input
-            .sequence_snapshot
-            .as_ref()
-            .filter(|_| input.revision_view == RevisionView::Accepted)
-            .and_then(|snapshot| snapshot.navigation_failure.clone()),
-        bookmark_numbering: ordered(engine.take_bookmark_numbering()),
-        bookmark_suppressed: ordered_set(engine.take_bookmark_suppressed()),
-        page_reference_names: engine::page_reference_names(input),
-    })
+    ))
 }

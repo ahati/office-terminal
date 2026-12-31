@@ -84,10 +84,10 @@ mod tests {
     use crate::test_support::{compile, letter_page, media_bytes, FixtureEngine};
     use oxml_layout::{PositionedElement, Rect};
 
-    fn png_bytes() -> Vec<u8> {
+    fn png_bytes() -> std::sync::Arc<[u8]> {
         let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
         bytes.extend_from_slice(&[0; 16]);
-        bytes
+        std::sync::Arc::from(bytes)
     }
 
     fn image_element(content_type: &str) -> (PositionedElement, MediaId) {

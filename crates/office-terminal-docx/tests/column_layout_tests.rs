@@ -211,8 +211,11 @@ fn column_separator_rule_is_drawn_between_tracks() {
 /// end or a following continuous break): 8 lines after a one-line intro split
 /// 4 / 4 across the two columns. The engine fills column 1 first and only
 /// spills into column 2 once column 1 is full.
+/// rdocx-layout 0.19 landed `balance_closing_columns` but the Word-oracle
+/// scenario (intro line + section end at document end) still fills column 1
+/// first, so the gap remains.
 #[test]
-#[ignore = "rdocx 0.17 does not balance columns that end mid-page (docs/issues/docx-input-support.md §7.18)"]
+#[ignore = "rdocx 0.19 still does not balance this mid-page section end (docs/issues/docx-input-support.md §7.18)"]
 fn mid_page_column_sections_are_balanced() {
     let source = open(common::columns_docx(8));
     assert_eq!(source.len(), 1);
@@ -227,7 +230,7 @@ fn mid_page_column_sections_are_balanced() {
 /// A column break (`<w:br w:type="column"/>`) moves the text after it to
 /// the top of the next column, like Word's Ctrl+Shift+Enter.
 #[test]
-#[ignore = "rdocx 0.17 does not model column breaks (paginator.rs: \"F-269 does not model it\"; docs/issues/docx-input-support.md §7.18)"]
+#[ignore = "rdocx 0.19 still does not model column breaks (paginator.rs: \"F-269 does not model it\"; docs/issues/docx-input-support.md §7.18)"]
 fn column_breaks_move_to_the_top_of_the_next_column() {
     let source = open(common::columns_docx_with(
         2,
