@@ -90,12 +90,18 @@ The split layout reserves $\approx 70\%$ of screen width for the main slide canv
 - Navigation: `Up` / `Down` arrows or mouse scroll wheel adjusts `notes_scroll_offset` when the notes pane is focused.
 
 ### 4.2 Presentation Stopwatch & Overtime Warning
+
+> **Status:** only elapsed-time measurement is implemented today
+> (`state_timing.rs`, rendered as `HH:MM:SS` in the presenter footer). The
+> target-duration comparison, warning colours, `[OVERTIME]` badge and the
+> `r` / `s` controls below are planned and not yet implemented.
+
 - Measures elapsed wall-clock presentation time.
-- Compares elapsed time against `[presenter] target_duration_mins`:
+- Compares elapsed time against `[presenter] target_duration_mins` *(planned* — not yet implemented):
   - **Normal** ($< 90\%$): Stopwatch text is rendered in green.
   - **Warning** ($90\dots100\%$): Stopwatch text renders in bold yellow.
   - **Overtime** ($> 100\%$): Stopwatch text renders in flashing bold red with an `[OVERTIME]` badge.
-- Controls: `r` resets timer to `00:00:00`; `s` pauses / resumes the stopwatch.
+- Controls *(planned* — not yet implemented): `r` resets timer to `00:00:00`; `s` pauses / resumes the stopwatch. In the current build `s` / `Tab` toggle the slide sorter and `p` toggles presenter mode.
 
 ---
 
@@ -119,11 +125,11 @@ The split layout reserves $\approx 70\%$ of screen width for the main slide canv
 
 ---
 
-## 6. External Media Playback (`M`)
+## 6. External Media Playback (`m`)
 
 While audio/video playback inside terminal cells is a non-goal ([PRD 00](./00-system-overview.md) §7), presentations frequently include crucial demo clips:
-1. When the current slide contains a `SlideElement::Media` item, a `[M: Play Media]` badge appears in the status bar.
-2. Pressing `M` triggers the loader to extract the embedded media archive part (`ppt/media/mediaN.mp4`) into a secure temporary file.
+1. When the current slide contains a `SlideElement::Media` item, a `[m] Play Media` badge appears in the status bar.
+2. Pressing `m` triggers the loader to extract the embedded media archive part (`ppt/media/mediaN.mp4`) into a secure temporary file.
 3. Spawns the configured external player process (`[media] player = "mpv"`, [PRD 05](./05-cli-and-export.md) §3) in a detached subprocess.
 4. The temporary file is tracked and cleaned up on application exit.
 

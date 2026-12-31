@@ -22,6 +22,9 @@ ot info <FILE>                      # Deck structure & metadata summary
 `ot deck.pptx` launches the full-screen interactive presenter ([PRD 04](./04-interactive-tui-presenter.md)).
 - `--slide <N>`: Start presentation directly on slide $N$ (1-based).
 - `--presenter`: Launch directly in split-pane presenter console mode.
+- `--mode <auto\|slides\|reader>`: Display mode override (PDF classifies by geometry, DOCX defaults to reader).
+- `--metafile <playback\|placeholder>`: Metafile playback override (also `OT_METAFILE`; legacy `KITTY_PPTX_METAFILE`).
+- `--generate-completions <SHELL>` (alias of the `completions` subcommand): Emit the completions script to stdout.
 - `OT_PROTOCOL=kitty` (legacy `KITTY_PPTX_PROTOCOL`): Bypass the capability query for debugging. No other protocol is supported.
 
 ### 2.2 Subcommand: `view` (One-Shot Inline Pager)
@@ -47,7 +50,7 @@ Renders slides directly into PNG raster images or clean vector SVG files without
 
 ```bash
 ot export deck.pptx --out ./dist/ --format png --dpi 200
-ot export deck.pptx --out ./vector/ --format svg --svg-text paths
+ot export deck.pptx --out ./vector/ --format svg --svg-text-mode paths
 ot export deck.pptx --out ./all/ --format all --slides 1-5,8
 ```
 
@@ -55,10 +58,14 @@ ot export deck.pptx --out ./all/ --format all --slides 1-5,8
 | :--- | :--- | :--- | :--- |
 | `-o, --out <DIR>` | `PathBuf` | *(Required)* | Destination directory (created recursively if absent) |
 | `-f, --format <FORMAT>` | `enum` | `png` | Export format: `png`, `svg`, or `all` (both) |
-| `--dpi <DPI>` | `u32` | `150` | Render DPI for PNG (range: 50–600; sets `RenderTargetSpec`) |
-| `--svg-text <MODE>` | `enum` | `paths` | SVG text mode: `paths` (glyph curves) or `text` (DOM `<text>`) |
+| `--dpi <DPI>` | `u32` | `150` | Render DPI for PNG (range: 50–600; values outside the range are clamped with a warning; sets `RenderTargetSpec`) |
+| `--width <PX>` | `u32` | *(none)* | Explicit PNG width in pixels; height follows the slide aspect. Takes precedence over `--dpi` |
+| `--svg-text-mode <MODE>` | `enum` | `paths` | SVG text mode: `paths` (glyph curves), `selectable` (DOM `<text>` at shaped positions), or `text` (alias of `selectable`) |
 | `-s, --slides <RANGE>` | `String` | all | Slide range expression (§2.4) |
-| `-j, --concurrency <N>`| `usize` | CPU count | Parallel export worker threads |
+| `--metafile <MODE>` | `enum` | `playback` | Metafile playback override: `playback` or `placeholder` (global flag; also `OT_METAFILE`) |
+
+> **Planned, not yet implemented:** the `-j/--concurrency <N>` worker flag.
+> Export parallelism is currently fixed internally by the pipeline's worker pool.
 
 **Dual-Backend Execution Model**:
 - **PNG Export**: The worker compiles the slide into [`VectorSlide`](./06-component-interface-contracts.md) and passes it to `SlideRasterizer` (`tiny-skia`). The resulting `RgbaSlide` encodes to PNG and writes to disk, bounding peak memory below the 150 MB RSS limit.
@@ -108,6 +115,10 @@ The pre-rebrand locations `~/.config/office-terminal/config.toml` and
 `~/.config/kitty-pptx/config.toml`, plus `office-terminal.toml` and
 `kitty-pptx.toml` in the current directory, remain accepted as fallbacks.
 
+> **Currently read:** the `[display]` and `[export]` sections only. The
+> remaining sections below are the planned schema — their keys are parsed
+> leniently and ignored until implemented (unknown keys never error).
+
 ```toml
 [display]
 fit = "contain"               # contain | width
@@ -118,27 +129,27 @@ default_format = "png"        # png | svg | all
 default_dpi = 150
 svg_text_mode = "paths"       # paths | text
 
-[render]
+[render]                       # planned — not yet read
 workers = 0                   # 0 = auto (min(cores-1, 4))
 
-[assets]
+[assets]                      # planned — not yet read
 cache_mb = 64                 # decoded image LRU budget in MB
 
-[presenter]
+[presenter]                   # planned — not yet read
 start_with_notes = false
 target_duration_mins = 20
 cache_mb = 64                 # composited frame LRU budget in MB
 
-[typography]
+[typography]                  # planned — not yet read
 custom_font_dirs = [
   "~/.local/share/fonts",
   "/usr/share/fonts",
 ]
 
-[media]
+[media]                       # planned — not yet read
 player = "mpv"                 # external media player executable
 
-[keybindings]
+[keybindings]                 # planned — not yet read
 next_slide = ["Space", "Enter", "Right", "j"]
 prev_slide = ["Backspace", "Left", "k"]
 toggle_notes = ["n", "p"]

@@ -311,7 +311,7 @@ For standalone vector SVG export, the serializer outputs clean, grouped SVG mark
   <text x="68100" y="32500" font-family="STIX Two Math" font-size="18pt" fill="#000000">2a</text>
 </g>
 ```
-When configured with `--svg-text-mode glyph-paths`, all mathematical glyphs are converted to vector `<path d="...">` outlines, ensuring 100% visual fidelity even when viewers do not have math fonts installed.
+When configured with `--svg-text-mode paths`, all mathematical glyphs are converted to vector `<path d="...">` outlines, ensuring 100% visual fidelity even when viewers do not have math fonts installed.
 
 ---
 

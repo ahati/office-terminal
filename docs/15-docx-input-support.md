@@ -307,12 +307,12 @@ ot view document.docx
 ot view report.docm --spread
 
 # 2. Presenter mode (for landscape slide documents)
-ot present slides.docx --mode slides
+ot view slides.docx --mode slides          # press 'p' for the split presenter console
 
 # 3. Vector and raster export
 ot export document.docx --format svg -o ./output/
 ot export document.docx --format png --dpi 300 -o ./output/
-ot export document.docx --pages 1-5 --format svg
+ot export document.docx --slides 1-5 --format svg
 
 # 4. Document introspection
 ot info document.docx

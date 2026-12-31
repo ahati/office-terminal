@@ -627,10 +627,10 @@ ot view book.xlsx --sheet 2                # open on sheet 2
 ot view book.xlsx --mode print             # print pages in Reader mode
 ot view book.xlsx --mode slides            # print pages as slides
 
-ot present book.xlsx                       # print pages in the presenter console
+ot view book.xlsx                          # print pages; press 'p' for the presenter console
 
 ot export book.xlsx -o out/ --format svg   # one SVG per print page
-ot export book.xlsx -o out/ --format png --dpi 200 --pages 1-3
+ot export book.xlsx -o out/ --format png --dpi 200 --slides 1-3
 ot export book.xlsx -o out/ --sheet 2 --format svg     # whole sheet, one file
 ot export book.xlsx -o out/ --sheet 2 --cells A1:H40 --format png --width 2400
 

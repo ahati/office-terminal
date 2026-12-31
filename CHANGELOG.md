@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Changed
+- Refreshed the dependency lockfile (transitive patch/minor updates) and
+  upgraded the TUI stack to **ratatui 0.30** / **crossterm 0.29**.
+- Upgraded the DOCX engine to **rdocx 0.19 / oxml-layout 0.17.1**: upstream
+  landed the continuous-column band behaviour our vendored patch 0009 provided
+  (in a refined `begin_continuous_column_band` form), so the patch is retired,
+  the vendored `crates/rdocx-layout` copy is replaced by the 0.19.0 package
+  (patch 0010 re-applied for the monorepo-only test dependency), and the
+  `GlyphRun.horizontal_scale` (`w:rPr/w:w`) field is threaded through the
+  bridge. The mid-page column-balance and column-break gaps remain open
+  upstream and stay `#[ignore]`d with updated reasons.
 - Rebranded the project to **Office Terminal** (`ot` / `office-terminal`). Legacy
   `kitty-pptx` config paths, filenames and environment variables are still accepted
   as fallbacks.
@@ -22,11 +32,34 @@ All notable changes to this project are documented in this file.
 - MSRV and first-party `cargo fmt` checks in CI.
 
 ### Fixed
+- Vendoring integrity: patch 0008 now carries its full `metafile-core` /
+  `metafile-emf` / `metafile-wmf` hunks (previously only the `metafile-emfplus`
+  side was captured, so a re-vendor could not reproduce the tree), and new
+  patch 0014 captures the `metafile-dib` / `metafile-emfplus` manifest deltas
+  (`publish = false`, exact intra-family pins) that were carried undocumented.
+  Dropped inert crates.io packaging artifacts (`.cargo-ok`, `.cargo_vcs_info.json`,
+  per-crate `Cargo.lock`) from the vendored metafile crates and `rdocx-layout`,
+  normalized the `metafile-dib` / `metafile-emfplus` LICENSE files to the
+  published packages, and corrected `crates/VENDORED.md` (baseline = the
+  published `1.0.1` packages, `Cargo.toml.orig` dropped everywhere). The full
+  0001–0014 patch sequence now reproduces every vendored directory
+  byte-identically from pristine upstream sources.
+- `ot export --dpi` values are now clamped to the documented 50–600 range with
+  a warning instead of being passed through unvalidated.
 - Release workflow: current macOS runners, portable checksum generation, and
   `contents: write` permission for release uploads.
 - `cargo run -p office-terminal-cli` now selects the `ot` binary by default.
 - Release archives now include the changelog, third-party notices, font license,
   and vendoring provenance.
+
+### Docs
+- PRD 04/05/09/15/16 reconciled with the implementation: `--svg-text-mode`
+  flag name and its `paths|selectable|text` values, the real keymap (`p`
+  presenter, `Tab`/`s` sorter, `m` media), root flags (`--mode`, `--metafile`,
+  `--generate-completions`) and `--width`; config sections other than
+  `[display]` / `[export]` and the presenter stopwatch features are now
+  explicitly marked planned instead of documented as live; removed the
+  nonexistent `present` subcommand and `--pages` flag from examples.
 
 ## [0.1.0] - 2026-11-22
 
