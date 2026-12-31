@@ -51,7 +51,7 @@ pub fn run() -> ExitCode {
             svg_text_mode,
         }) => {
             let format = format.unwrap_or_else(|| config.resolved_format());
-            let dpi = dpi.unwrap_or_else(|| config.resolved_dpi());
+            let dpi = export::clamp_export_dpi(dpi.unwrap_or_else(|| config.resolved_dpi()));
             let svg_text_mode = svg_text_mode
                 .map(|mode| mode.to_mode())
                 .unwrap_or_else(|| config.resolved_svg_text_mode());

@@ -8,6 +8,30 @@ use std::sync::Arc;
 /// OOXML slide geometry is expressed in English Metric Units.
 const EMU_PER_INCH: f64 = 914_400.0;
 
+/// Renderable PNG DPI range (PRD 05 §2.3).
+const EXPORT_DPI_RANGE: (u32, u32) = (50, 600);
+
+/// Clamp a requested PNG DPI into the documented 50–600 export range,
+/// warning when the request is adjusted.
+pub(crate) fn clamp_export_dpi(dpi: u32) -> u32 {
+    let (min, max) = EXPORT_DPI_RANGE;
+    if dpi < min {
+        eprintln!(
+            "Warning: DPI {} below the 50–600 export range; clamping to {}.",
+            dpi, min
+        );
+        min
+    } else if dpi > max {
+        eprintln!(
+            "Warning: DPI {} above the 50–600 export range; clamping to {}.",
+            dpi, max
+        );
+        max
+    } else {
+        dpi
+    }
+}
+
 /// PNG raster size for a slide rendered at `dpi`.
 pub fn export_target_size(slide_width_emu: i64, slide_height_emu: i64, dpi: u32) -> (u32, u32) {
     let width_emu = slide_width_emu.max(0) as f64;
